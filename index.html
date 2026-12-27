@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="el">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+  <meta name="theme-color" content="#2b6cb0">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Κοινόχρηστα">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+  <title>Κοινόχρηστα Πολυκατοικίας</title>
+</head>
+<body>
+  <header class="topbar">
+    <h1>Κοινόχρηστα</h1>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-view="expenses" role="tab">Έξοδα</button>
+    <button class="tab" data-view="reports" role="tab">Αναφορές</button>
+    <button class="tab" data-view="settings" role="tab">Ρυθμίσεις</button>
+  </nav>
+
+  <main>
+    <!-- Οθόνη: Έξοδα -->
+    <section id="view-expenses" class="view active">
+      <div class="view-header">
+        <h2>Έξοδα</h2>
+        <button class="btn btn-primary" id="btn-new-expense">+ Νέο έξοδο</button>
+      </div>
+      <div class="filters">
+        <label>
+          Από:
+          <input type="month" id="filter-from">
+        </label>
+        <label>
+          Έως:
+          <input type="month" id="filter-to">
+        </label>
+        <button class="btn btn-ghost" id="filter-clear">Καθαρισμός</button>
+      </div>
+      <div id="expenses-list" class="list"></div>
+    </section>
+
+    <!-- Οθόνη: Αναφορές -->
+    <section id="view-reports" class="view">
+      <div class="view-header">
+        <h2>Αναφορές</h2>
+      </div>
+      <div class="filters">
+        <label>
+          Από:
+          <input type="month" id="report-from">
+        </label>
+        <label>
+          Έως:
+          <input type="month" id="report-to">
+        </label>
+        <button class="btn btn-primary" id="btn-generate-report">Δημιουργία</button>
+        <button class="btn btn-ghost" id="btn-print-report">Εκτύπωση</button>
+      </div>
+      <div id="report-output" class="report"></div>
+    </section>
+
+    <!-- Οθόνη: Ρυθμίσεις -->
+    <section id="view-settings" class="view">
+      <div class="view-header">
+        <h2>Ρυθμίσεις</h2>
+      </div>
+
+      <div class="card">
+        <h3>Διαμερίσματα</h3>
+        <div id="apartments-list" class="list"></div>
+        <button class="btn btn-primary" id="btn-new-apartment">+ Νέο διαμέρισμα</button>
+      </div>
+
+      <div class="card">
+        <h3>Τύποι εξόδων</h3>
+        <div id="types-list" class="list"></div>
+        <button class="btn btn-primary" id="btn-new-type">+ Νέος τύπος</button>
+      </div>
+
+      <div class="card">
+        <h3>Αντίγραφο ασφαλείας</h3>
+        <p class="muted">Αποθηκεύστε τακτικά τα δεδομένα σε αρχείο, για ασφάλεια.</p>
+        <div class="btn-row">
+          <button class="btn" id="btn-export">Εξαγωγή</button>
+          <button class="btn" id="btn-import">Εισαγωγή</button>
+          <input type="file" id="import-file" accept="application/json" hidden>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- Modal: Έξοδο -->
+  <dialog id="dlg-expense">
+    <form method="dialog" id="form-expense">
+      <h3 id="dlg-expense-title">Νέο έξοδο</h3>
+      <label>
+        Ημερομηνία
+        <input type="date" name="date" required>
+      </label>
+      <label>
+        Τύπος
+        <select name="typeId" required></select>
+      </label>
+      <label>
+        Ποσό (€)
+        <input type="number" name="amount" step="0.01" min="0" required inputmode="decimal">
+      </label>
+      <label>
+        Προμηθευτής
+        <input type="text" name="supplier" placeholder="π.χ. ΔΕΗ">
+      </label>
+      <label>
+        Σημείωση
+        <input type="text" name="note" placeholder="προαιρετικό">
+      </label>
+      <fieldset class="participants">
+        <legend>Συμμετέχοντες</legend>
+        <div id="expense-participants"></div>
+      </fieldset>
+      <div class="dlg-actions">
+        <button type="button" class="btn btn-ghost" data-close>Ακύρωση</button>
+        <button type="button" class="btn btn-danger" id="btn-delete-expense" hidden>Διαγραφή</button>
+        <button type="submit" class="btn btn-primary">Αποθήκευση</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal: Διαμέρισμα -->
+  <dialog id="dlg-apartment">
+    <form method="dialog" id="form-apartment">
+      <h3 id="dlg-apartment-title">Νέο διαμέρισμα</h3>
+      <label>
+        Όνομα διαμερίσματος
+        <input type="text" name="name" placeholder="π.χ. Α1" required>
+      </label>
+      <label>
+        Ένοικος
+        <input type="text" name="tenant" placeholder="π.χ. Παπαδόπουλος">
+      </label>
+      <label class="checkbox">
+        <input type="checkbox" name="active" checked>
+        Κατοικημένο
+      </label>
+      <div class="dlg-actions">
+        <button type="button" class="btn btn-ghost" data-close>Ακύρωση</button>
+        <button type="button" class="btn btn-danger" id="btn-delete-apartment" hidden>Διαγραφή</button>
+        <button type="submit" class="btn btn-primary">Αποθήκευση</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Modal: Τύπος εξόδου -->
+  <dialog id="dlg-type">
+    <form method="dialog" id="form-type">
+      <h3 id="dlg-type-title">Νέος τύπος εξόδου</h3>
+      <label>
+        Όνομα
+        <input type="text" name="name" placeholder="π.χ. Ρεύμα" required>
+      </label>
+      <fieldset class="participants">
+        <legend>Προεπιλεγμένοι συμμετέχοντες</legend>
+        <div id="type-participants"></div>
+      </fieldset>
+      <div class="dlg-actions">
+        <button type="button" class="btn btn-ghost" data-close>Ακύρωση</button>
+        <button type="button" class="btn btn-danger" id="btn-delete-type" hidden>Διαγραφή</button>
+        <button type="submit" class="btn btn-primary">Αποθήκευση</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" hidden></div>
+
+  <script src="app.js"></script>
+</body>
+</html>
