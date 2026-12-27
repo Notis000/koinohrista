@@ -1,4 +1,4 @@
-const CACHE = 'koinohrista-v1';
+const CACHE = 'koinohrista-v2';
 const ASSETS = [
   './',
   'index.html',
@@ -7,7 +7,9 @@ const ASSETS = [
   'manifest.json',
   'icon.svg',
   'icon-192.png',
-  'icon-512.png'
+  'icon-512.png',
+  'vendor/jspdf.umd.min.js',
+  'vendor/html2canvas.min.js'
 ];
 
 self.addEventListener('install', e => {

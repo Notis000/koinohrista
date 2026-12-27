@@ -493,6 +493,74 @@ function renderReport() {
   out.innerHTML = html;
 }
 
+// ---------- Κοινοποίηση / Αποστολή PDF ----------
+async function shareReport() {
+  const tenants = document.querySelectorAll('#report-output .report-tenant');
+  if (tenants.length === 0) {
+    toast('Δημιουργήστε πρώτα την αναφορά.');
+    return;
+  }
+  if (typeof html2canvas !== 'function' || !window.jspdf) {
+    toast('Οι βιβλιοθήκες δεν φορτώθηκαν. Ελέγξτε τη σύνδεση.');
+    return;
+  }
+
+  const btn = byId('btn-share-report');
+  const oldLabel = btn.textContent;
+  btn.disabled = true;
+  btn.textContent = 'Προετοιμασία...';
+  document.body.classList.add('pdf-mode');
+
+  try {
+    const { jsPDF } = window.jspdf;
+    const pdf = new jsPDF('p', 'mm', 'a4');
+    const pageW = 210, pageH = 297;
+
+    for (let i = 0; i < tenants.length; i++) {
+      const canvas = await html2canvas(tenants[i], {
+        scale: 2,
+        backgroundColor: '#ffffff',
+        logging: false,
+      });
+      const imgData = canvas.toDataURL('image/jpeg', 0.9);
+      const imgH = (canvas.height * pageW) / canvas.width;
+      if (i > 0) pdf.addPage();
+      pdf.addImage(imgData, 'JPEG', 0, 0, pageW, Math.min(imgH, pageH));
+    }
+
+    const blob = pdf.output('blob');
+    const filename = `koinohrista-${todayISO()}.pdf`;
+    const file = new File([blob], filename, { type: 'application/pdf' });
+
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+      await navigator.share({
+        title: 'Αναφορά κοινοχρήστων',
+        text: 'Αναφορά κοινοχρήστων πολυκατοικίας',
+        files: [file],
+      });
+    } else {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      URL.revokeObjectURL(url);
+      toast('Το PDF κατεβαίνει.');
+    }
+  } catch (err) {
+    if (err.name !== 'AbortError') {
+      console.error(err);
+      toast('Αποτυχία: ' + (err.message || 'άγνωστο σφάλμα'));
+    }
+  } finally {
+    document.body.classList.remove('pdf-mode');
+    btn.disabled = false;
+    btn.textContent = oldLabel;
+  }
+}
+
 // ---------- Settings view glue ----------
 function renderSettings() {
   renderApartments();
@@ -616,6 +684,7 @@ function initEvents() {
 
   // Report
   byId('btn-generate-report').addEventListener('click', renderReport);
+  byId('btn-share-report').addEventListener('click', shareReport);
   byId('btn-print-report').addEventListener('click', () => window.print());
 
   // Backup
