@@ -1,4 +1,4 @@
-const CACHE = 'koinohrista-v2';
+const CACHE = 'koinohrista-v3';
 const ASSETS = [
   './',
   'index.html',

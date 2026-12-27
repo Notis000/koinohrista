@@ -123,12 +123,31 @@
         <legend>Συμμετέχοντες</legend>
         <div id="expense-participants"></div>
       </fieldset>
+      <fieldset class="receipt-section">
+        <legend>Απόδειξη</legend>
+        <div id="receipt-preview" class="receipt-preview">
+          <div class="receipt-empty">Δεν υπάρχει φωτογραφία</div>
+        </div>
+        <div class="receipt-actions">
+          <label class="btn btn-primary">
+            Φωτογραφία
+            <input type="file" accept="image/*" capture="environment" id="receipt-input" hidden>
+          </label>
+          <button type="button" class="btn btn-danger" id="btn-remove-receipt" hidden>Αφαίρεση</button>
+        </div>
+      </fieldset>
       <div class="dlg-actions">
         <button type="button" class="btn btn-ghost" data-close>Ακύρωση</button>
         <button type="button" class="btn btn-danger" id="btn-delete-expense" hidden>Διαγραφή</button>
         <button type="submit" class="btn btn-primary">Αποθήκευση</button>
       </div>
     </form>
+  </dialog>
+
+  <!-- Viewer φωτογραφίας -->
+  <dialog id="dlg-viewer" class="viewer">
+    <button type="button" class="viewer-close" id="btn-viewer-close" aria-label="Κλείσιμο">✕</button>
+    <img id="viewer-img" alt="Απόδειξη">
   </dialog>
 
   <!-- Modal: Διαμέρισμα -->

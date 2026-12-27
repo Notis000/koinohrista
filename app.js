@@ -33,6 +33,123 @@ function newId() {
   return 'id-' + Math.random().toString(36).slice(2, 10) + Date.now().toString(36);
 }
 
+// ---------- IndexedDB (αποδείξεις) ----------
+const DB_NAME = 'koinohrista-db';
+const DB_VERSION = 1;
+const STORE_RECEIPTS = 'receipts';
+let _dbPromise = null;
+
+function openDB() {
+  if (_dbPromise) return _dbPromise;
+  _dbPromise = new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = e => {
+      const db = e.target.result;
+      if (!db.objectStoreNames.contains(STORE_RECEIPTS)) {
+        db.createObjectStore(STORE_RECEIPTS);
+      }
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+  return _dbPromise;
+}
+
+async function dbPut(key, value) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_RECEIPTS, 'readwrite');
+    tx.objectStore(STORE_RECEIPTS).put(value, key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function dbGet(key) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_RECEIPTS, 'readonly');
+    const req = tx.objectStore(STORE_RECEIPTS).get(key);
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+async function dbDelete(key) {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_RECEIPTS, 'readwrite');
+    tx.objectStore(STORE_RECEIPTS).delete(key);
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+  });
+}
+
+async function dbGetAll() {
+  const db = await openDB();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(STORE_RECEIPTS, 'readonly');
+    const store = tx.objectStore(STORE_RECEIPTS);
+    const result = {};
+    const req = store.openCursor();
+    req.onsuccess = e => {
+      const cur = e.target.result;
+      if (cur) {
+        result[cur.key] = cur.value;
+        cur.continue();
+      } else {
+        resolve(result);
+      }
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+// ---------- Image utilities ----------
+function resizeImageFile(file, maxDim = 1600, quality = 0.8) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const ratio = Math.min(maxDim / img.width, maxDim / img.height, 1);
+      const w = Math.round(img.width * ratio);
+      const h = Math.round(img.height * ratio);
+      const canvas = document.createElement('canvas');
+      canvas.width = w;
+      canvas.height = h;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(0, 0, w, h);
+      ctx.drawImage(img, 0, 0, w, h);
+      canvas.toBlob(
+        blob => blob ? resolve(blob) : reject(new Error('Αποτυχία συμπίεσης')),
+        'image/jpeg',
+        quality
+      );
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      reject(new Error('Αποτυχία ανάγνωσης εικόνας'));
+    };
+    img.src = url;
+  });
+}
+
+function blobToBase64(blob) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(blob);
+  });
+}
+
+async function base64ToBlob(dataUrl) {
+  const res = await fetch(dataUrl);
+  return await res.blob();
+}
+
 // ---------- Μορφοποίηση ----------
 const fmtEur = n => new Intl.NumberFormat('el-GR', {
   style: 'currency', currency: 'EUR'
@@ -288,9 +405,10 @@ function renderExpenses() {
     const share = exp.participants.length > 0 ? exp.amount / exp.participants.length : 0;
     const row = document.createElement('div');
     row.className = 'list-item';
+    const receiptBadge = exp.receiptId ? '<span class="receipt-badge" title="Υπάρχει απόδειξη">📷</span>' : '';
     row.innerHTML = `
       <div>
-        <div class="primary-text">${escapeHtml(type?.name || '—')} <span class="muted">· ${fmtDate(exp.date)}</span></div>
+        <div class="primary-text">${escapeHtml(type?.name || '—')} <span class="muted">· ${fmtDate(exp.date)}</span>${receiptBadge}</div>
         <div class="secondary-text">
           ${escapeHtml(exp.supplier || '')}${exp.supplier && exp.note ? ' · ' : ''}${escapeHtml(exp.note || '')}
           <br>${exp.participants.length} άτομα × ${fmtEur(share)}
@@ -312,7 +430,75 @@ function filterExpensesByMonth(list, fromYm, toYm) {
   });
 }
 
-function openExpenseDialog(exp) {
+// Staging state για το receipt του τρέχοντος dialog.
+// { stagedBlob: Blob|null, existingId: string|null, removeExisting: boolean, previewUrl: string|null }
+let receiptStaged = null;
+
+function resetReceiptStaging() {
+  if (receiptStaged?.previewUrl) URL.revokeObjectURL(receiptStaged.previewUrl);
+  receiptStaged = { stagedBlob: null, existingId: null, removeExisting: false, previewUrl: null };
+}
+
+function updateReceiptPreview() {
+  const preview = byId('receipt-preview');
+  const removeBtn = byId('btn-remove-receipt');
+  preview.innerHTML = '';
+
+  const hasReceipt = !!receiptStaged.previewUrl;
+  if (hasReceipt) {
+    const img = document.createElement('img');
+    img.src = receiptStaged.previewUrl;
+    img.addEventListener('click', () => openViewer(receiptStaged.previewUrl));
+    preview.appendChild(img);
+  } else {
+    const empty = document.createElement('div');
+    empty.className = 'receipt-empty';
+    empty.textContent = 'Δεν υπάρχει φωτογραφία';
+    preview.appendChild(empty);
+  }
+  removeBtn.hidden = !hasReceipt;
+}
+
+async function loadExistingReceipt(id) {
+  try {
+    const blob = await dbGet(id);
+    if (!blob) return null;
+    return blob;
+  } catch (e) {
+    console.error('Αποτυχία ανάγνωσης αποδείξεως', e);
+    return null;
+  }
+}
+
+async function handleReceiptInput(event) {
+  const file = event.target.files?.[0];
+  event.target.value = '';
+  if (!file) return;
+  try {
+    byId('btn-remove-receipt').disabled = true;
+    const compressed = await resizeImageFile(file);
+    if (receiptStaged.previewUrl) URL.revokeObjectURL(receiptStaged.previewUrl);
+    receiptStaged.stagedBlob = compressed;
+    receiptStaged.removeExisting = false;
+    receiptStaged.previewUrl = URL.createObjectURL(compressed);
+    updateReceiptPreview();
+  } catch (err) {
+    console.error(err);
+    toast('Αποτυχία επεξεργασίας εικόνας.');
+  } finally {
+    byId('btn-remove-receipt').disabled = false;
+  }
+}
+
+function handleReceiptRemove() {
+  if (receiptStaged.previewUrl) URL.revokeObjectURL(receiptStaged.previewUrl);
+  receiptStaged.previewUrl = null;
+  receiptStaged.stagedBlob = null;
+  receiptStaged.removeExisting = !!receiptStaged.existingId;
+  updateReceiptPreview();
+}
+
+async function openExpenseDialog(exp) {
   if (state.apartments.length === 0) {
     toast('Προσθέστε πρώτα διαμερίσματα από τις Ρυθμίσεις.');
     switchView('settings');
@@ -358,12 +544,23 @@ function openExpenseDialog(exp) {
     }
   };
 
+  // Receipt staging
+  resetReceiptStaging();
+  receiptStaged.existingId = exp?.receiptId || null;
+  if (receiptStaged.existingId) {
+    const blob = await loadExistingReceipt(receiptStaged.existingId);
+    if (blob) {
+      receiptStaged.previewUrl = URL.createObjectURL(blob);
+    }
+  }
+  updateReceiptPreview();
+
   byId('btn-delete-expense').hidden = !exp;
   form.dataset.editId = exp?.id || '';
   dlg.showModal();
 }
 
-function saveExpenseFromForm() {
+async function saveExpenseFromForm() {
   const form = byId('form-expense');
   const date = form.elements.date.value;
   const typeId = form.elements.typeId.value;
@@ -377,21 +574,52 @@ function saveExpenseFromForm() {
   if (!(amount > 0)) { toast('Το ποσό πρέπει να είναι μεγαλύτερο του μηδενός.'); return false; }
   if (participants.length === 0) { toast('Επιλέξτε τουλάχιστον έναν συμμετέχοντα.'); return false; }
 
+  // Υπολόγισε το νέο receiptId βάσει του staging.
+  let receiptId = receiptStaged?.existingId || null;
+  try {
+    if (receiptStaged?.stagedBlob) {
+      if (receiptStaged.existingId) await dbDelete(receiptStaged.existingId);
+      receiptId = newId();
+      await dbPut(receiptId, receiptStaged.stagedBlob);
+    } else if (receiptStaged?.removeExisting && receiptStaged.existingId) {
+      await dbDelete(receiptStaged.existingId);
+      receiptId = null;
+    }
+  } catch (err) {
+    console.error('Αποτυχία αποθήκευσης αποδείξεως', err);
+    toast('Αποτυχία αποθήκευσης φωτογραφίας.');
+    return false;
+  }
+
   const id = form.dataset.editId;
   if (id) {
     const e = state.expenses.find(x => x.id === id);
     Object.assign(e, { date, typeId, amount, supplier, note, participants });
+    if (receiptId) e.receiptId = receiptId; else delete e.receiptId;
   } else {
-    state.expenses.push({ id: newId(), date, typeId, amount, supplier, note, participants });
+    const rec = { id: newId(), date, typeId, amount, supplier, note, participants };
+    if (receiptId) rec.receiptId = receiptId;
+    state.expenses.push(rec);
   }
   save();
   return true;
 }
 
-function deleteExpense(id) {
+async function deleteExpense(id) {
   if (!confirmDialog('Διαγραφή εξόδου;')) return;
-  state.expenses = state.expenses.filter(e => e.id !== id);
+  const e = state.expenses.find(x => x.id === id);
+  if (e?.receiptId) {
+    try { await dbDelete(e.receiptId); } catch (err) { console.error(err); }
+  }
+  state.expenses = state.expenses.filter(x => x.id !== id);
   save();
+}
+
+function openViewer(url) {
+  if (!url) return;
+  const dlg = byId('dlg-viewer');
+  byId('viewer-img').src = url;
+  dlg.showModal();
 }
 
 // ---------- Αναφορές ----------
@@ -568,29 +796,55 @@ function renderSettings() {
 }
 
 // ---------- Backup ----------
-function exportData() {
-  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = `koinohrista-backup-${todayISO()}.json`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
-  toast('Το αντίγραφο αποθηκεύτηκε.');
+async function exportData() {
+  try {
+    const receipts = {};
+    const all = await dbGetAll();
+    for (const [id, blob] of Object.entries(all)) {
+      receipts[id] = await blobToBase64(blob);
+    }
+    const payload = { ...state, receipts };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `koinohrista-backup-${todayISO()}.json`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    toast('Το αντίγραφο αποθηκεύτηκε.');
+  } catch (err) {
+    console.error(err);
+    toast('Αποτυχία εξαγωγής: ' + (err.message || 'άγνωστο σφάλμα'));
+  }
 }
 
 function importData(file) {
   const reader = new FileReader();
-  reader.onload = () => {
+  reader.onload = async () => {
     try {
       const parsed = JSON.parse(reader.result);
       if (!parsed.apartments || !parsed.expenseTypes || !parsed.expenses) {
         throw new Error('Μη έγκυρο αρχείο');
       }
       if (!confirmDialog('Θα αντικατασταθούν όλα τα τρέχοντα δεδομένα. Συνέχεια;')) return;
-      state = { ...defaultData(), ...parsed };
+
+      // Καθάρισε τις υπάρχουσες αποδείξεις πριν γράψεις τις νέες.
+      const existing = await dbGetAll();
+      for (const id of Object.keys(existing)) {
+        try { await dbDelete(id); } catch (e) { console.error(e); }
+      }
+      const receipts = parsed.receipts || {};
+      for (const [id, dataUrl] of Object.entries(receipts)) {
+        try {
+          const blob = await base64ToBlob(dataUrl);
+          await dbPut(id, blob);
+        } catch (e) { console.error('Αποτυχία επαναφοράς αποδείξεως', id, e); }
+      }
+
+      const { receipts: _ignore, ...rest } = parsed;
+      state = { ...defaultData(), ...rest };
       save();
       renderSettings();
       renderExpenses();
@@ -625,20 +879,34 @@ function initEvents() {
     renderExpenses();
   });
 
-  byId('form-expense').addEventListener('submit', e => {
+  byId('form-expense').addEventListener('submit', async e => {
     e.preventDefault();
-    if (saveExpenseFromForm()) {
+    const submitBtn = e.submitter;
+    if (submitBtn) submitBtn.disabled = true;
+    try {
+      if (await saveExpenseFromForm()) {
+        byId('dlg-expense').close();
+        renderExpenses();
+      }
+    } finally {
+      if (submitBtn) submitBtn.disabled = false;
+    }
+  });
+  byId('btn-delete-expense').addEventListener('click', async () => {
+    const id = byId('form-expense').dataset.editId;
+    if (id) {
+      await deleteExpense(id);
       byId('dlg-expense').close();
       renderExpenses();
     }
   });
-  byId('btn-delete-expense').addEventListener('click', () => {
-    const id = byId('form-expense').dataset.editId;
-    if (id) {
-      deleteExpense(id);
-      byId('dlg-expense').close();
-      renderExpenses();
-    }
+
+  // Receipt
+  byId('receipt-input').addEventListener('change', handleReceiptInput);
+  byId('btn-remove-receipt').addEventListener('click', handleReceiptRemove);
+  byId('btn-viewer-close').addEventListener('click', () => byId('dlg-viewer').close());
+  byId('dlg-viewer').addEventListener('click', e => {
+    if (e.target.id === 'dlg-viewer') byId('dlg-viewer').close();
   });
 
   // Apartments

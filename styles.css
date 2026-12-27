@@ -431,6 +431,109 @@ fieldset.participants legend {
   margin-left: 0.3rem;
 }
 
+/* Receipt UI */
+.receipt-section {
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 0.75rem;
+}
+
+.receipt-section legend {
+  padding: 0 0.4rem;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.receipt-preview {
+  min-height: 80px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 0.75rem;
+  background: #f8fafc;
+  border-radius: 6px;
+  padding: 0.5rem;
+  overflow: hidden;
+}
+
+.receipt-preview img {
+  max-width: 100%;
+  max-height: 240px;
+  border-radius: 4px;
+  cursor: zoom-in;
+  display: block;
+}
+
+.receipt-empty {
+  color: var(--muted);
+  font-size: 0.9rem;
+  padding: 1.25rem 0.5rem;
+}
+
+.receipt-actions {
+  display: flex;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.receipt-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--success);
+  color: #fff;
+  font-size: 0.75rem;
+  margin-left: 0.4rem;
+}
+
+/* Fullscreen viewer */
+dialog.viewer {
+  max-width: 100vw;
+  width: 100vw;
+  height: 100vh;
+  max-height: 100vh;
+  padding: 0;
+  margin: 0;
+  background: rgba(0, 0, 0, 0.95);
+  border: none;
+  display: none;
+}
+
+dialog.viewer[open] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+dialog.viewer::backdrop {
+  background: rgba(0, 0, 0, 0.95);
+}
+
+dialog.viewer img {
+  max-width: 100%;
+  max-height: 100vh;
+  object-fit: contain;
+  touch-action: pinch-zoom;
+}
+
+.viewer-close {
+  position: absolute;
+  top: calc(0.75rem + env(safe-area-inset-top));
+  right: 0.75rem;
+  width: 44px;
+  height: 44px;
+  background: rgba(255, 255, 255, 0.15);
+  color: #fff;
+  border: none;
+  border-radius: 50%;
+  font-size: 1.2rem;
+  cursor: pointer;
+  z-index: 10;
+}
+
 .print-only { display: none; }
 
 /* PDF mode: εφαρμόζεται προσωρινά όταν δημιουργείται PDF ώστε το html2canvas
